@@ -1,0 +1,192 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+  <head>
+    <title>GDI MVT Tile Demo</title>
+    <meta http-equiv="imagetoolbar" content="no" />
+    <style type="text/css">
+      v\:* {
+        behavior: url(#default#VML);
+      }
+      html,
+      body {
+        overflow: hidden;
+        padding: 0;
+        height: 100%;
+        width: 100%;
+        font-family: "Lucida Grande", Geneva, Arial, Verdana, sans-serif;
+      }
+      body {
+        margin: 10px;
+        background: #fff;
+      }
+      h1 {
+        margin: 0;
+        padding: 6px;
+        border: 0;
+        font-size: 20pt;
+      }
+      #header {
+        height: 43px;
+        padding: 0;
+        background-color: #eee;
+        border: 1px solid #888;
+      }
+      #subheader {
+        height: 12px;
+        text-align: right;
+        font-size: 10px;
+        color: #555;
+      }
+      #map {
+        height: 75%;
+        border: 1px solid #888;
+      }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/ol@v10.0.0/dist/ol.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/ol-layerswitcher@4.1.2/dist/ol-layerswitcher.js"></script>
+
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/ol@v10.0.0/ol.css"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/ol-layerswitcher@4.1.2/dist/ol-layerswitcher.css"
+    />
+  </head>
+  <body>
+    <div id="header"><h1>GDI MVT Tiles Demo</h1></div>
+    <div id="map" class="map"></div>
+    <pre id="info" />
+    <div id="mouse-position"></div>
+    <script type="text/javascript">
+
+      const DISTRICT_COASTAL_DATASET_ID =
+        "8b5263f7-af89-48db-93f9-14f851a7a129";
+      const DISTRICT_BOUNDARIES_DATASET_ID =
+        "02b399f5-045a-4e2e-9fc8-6cf9522dddab";
+
+      // function to load the tiles using the GDI token flow.
+      function tileLoadFunction(tile, url) {
+        tile.setLoader(function (extent, resolution, projection) {
+          fetch(url, {
+            headers: {
+              Accept: "application/vnd.mapbox-vector-tile",
+              Authorization: "Bearer {{ token }}",
+            },
+          }).then(function (response) {
+            if (!response.ok) {
+              // if failed, then set tile state to error
+              // https://github.com/openlayers/openlayers/issues/8404
+              tile.setState(3);
+              return;
+            }
+            response.arrayBuffer().then(function (data) {
+              const format = tile.getFormat(); // ol/format/MVT configured as source format
+              try {
+                const features = format.readFeatures(data, {
+                  extent: extent,
+                  featureProjection: projection,
+                });
+                tile.setFeatures(features);
+              } catch (err) {
+                console.log(url, err);
+              }
+            });
+          });
+        });
+      }
+
+      var mousePositionControl = new ol.control.MousePosition({
+        className: "custom-mouse-position",
+        target: document.getElementById("mouse-position"),
+        undefinedHTML: "&nbsp;",
+      });
+
+      const district_coastal = new ol.source.OGCVectorTile({
+        url: `https://geoserver.dx.geospatial.org.in/collections/${DISTRICT_COASTAL_DATASET_ID}/map/tiles/WorldCRS84Quad`,
+        projection: "EPSG:4326",
+        format: new ol.format.MVT(),
+        mediaType: "application/vnd.mapbox-vector-tile",
+      });
+
+      district_coastal.setTileLoadFunction(tileLoadFunction);
+
+      const district_boundaries = new ol.source.OGCVectorTile({
+        url: `https://geoserver.dx.geospatial.org.in/collections/${DISTRICT_BOUNDARIES_DATASET_ID}/map/tiles/WorldCRS84Quad`,
+        projection: "EPSG:4326",
+        format: new ol.format.MVT(),
+        mediaType: "application/vnd.mapbox-vector-tile",
+      });
+
+      district_boundaries.setTileLoadFunction(tileLoadFunction);
+
+      const map = new ol.Map({
+        target: "map",
+        layers: [
+          new ol.layer.VectorTile({
+            source: district_boundaries,
+            title: "District Boundaries",
+            visible: true,
+            background: "#d1d1d1",
+            style: {
+              "stroke-width": 0.5,
+              "stroke-color": "black",
+              "fill-color": "#f7f6a6",
+            },
+          }),
+          new ol.layer.VectorTile({
+            source: district_coastal,
+            title: "District Coastal Urban Data",
+            visible: true,
+            background: "#d1d1d1",
+            style: {
+              "stroke-width": 0.1,
+              "stroke-color": "black",
+              "fill-color": "red",
+            },
+          }),
+          new ol.layer.Tile({
+            source: new ol.source.OSM(),
+            opacity: 0.5,
+            title: "OSM",
+            visible: true,
+          }),
+        ],
+        view: new ol.View({
+          center: [0, 0],
+          zoom: 1,
+          projection: "EPSG:4326",
+        }),
+      });
+
+      var layerSwitcher = new LayerSwitcher({
+        reverse: true,
+        groupSelectStyle: "group",
+      });
+      map.addControl(layerSwitcher);
+
+      setTimeout(() => {
+        console.log(
+          map.getLayers().item(0).getSource().getTileGrid().getExtent()
+        );
+      }, 5000);
+
+      map.on("pointermove", showInfo);
+
+      const info = document.getElementById("info");
+
+      function showInfo(event) {
+        const features = map.getFeaturesAtPixel(event.pixel);
+        if (features.length == 0) {
+          info.innerText = "";
+          info.style.opacity = 0;
+          return;
+        }
+        const properties = features[0].getProperties();
+        info.innerText = JSON.stringify(properties, null, 2);
+        info.style.opacity = 1;
+      }
+    </script>
+  </body>
+</html>
